@@ -47,7 +47,7 @@ jobs:
             sleep 30
           done
           all_tags_ver=$(echo "${raw}" | jq -r '.Tags[]' | grep -P '^\d+\.\d+\.\d+')
-          all_tags_named="alpine slim stable latest debian_component emulators"
+          all_tags_named="alpine slim stable latest emulators"
           all_tags_final=()
           for tag in $all_tags_ver; do
             major=$(echo "$tag" | cut -d. -f1)
