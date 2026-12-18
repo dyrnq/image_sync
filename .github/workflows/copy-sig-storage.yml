@@ -125,7 +125,16 @@ jobs:
             if [ "${schemaVersion}" = "1" ]; then
               echo "schemaVersion=1, skip copy"
             else
-              skopeo --insecure-policy copy --all --retry-times 20 --dest-precompute-digests --dest-creds $DOCKER_USERNAME:$DOCKER_PASSWORD docker://"${src}":"${tag}" docker://"${dest}":"${tag}"
+              attempt=1
+              while ! skopeo --insecure-policy copy --all --retry-times 20 --dest-precompute-digests --dest-creds $DOCKER_USERNAME:$DOCKER_PASSWORD docker://"${src}":"${tag}" docker://"${dest}":"${tag}" ; do
+                if [ "${attempt}" -ge 3 ] ; then
+                  echo "copy of ${src}:${tag} failed after ${attempt} attempts"
+                  exit 1
+                fi
+                echo "copy of ${src}:${tag} failed (attempt ${attempt}/3), retrying in 30s"
+                attempt=$((attempt + 1))
+                sleep 30
+              done
             fi
           done
 
