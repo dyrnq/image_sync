@@ -96,7 +96,13 @@ jobs:
       #     password: ${{ secrets.DOCKER_PASSWORD }}
       - name: Install dependencies
         run: |
-          sudo apt-get -y update
+          # The runner image also carries a third-party apt source
+          # (packages.microsoft.com). Its CDN answers 403 to some runner IPs,
+          # and apt treats that as fatal -- the job dies on a source that
+          # nothing here installs anything from. Drop it before updating;
+          # curl and jq come from the Ubuntu archive.
+          sudo grep -rl "packages.microsoft.com" /etc/apt/sources.list.d/ 2>/dev/null | xargs -r sudo rm -f || true
+          sudo apt-get -y update -o Acquire::Retries=3
           sudo apt-get -y install ca-certificates curl jq
           SKOPEO_VER=v1.25.1
           sudo curl -# -fSL https://github.com/dyrnq/skopeo-binary/releases/download/${SKOPEO_VER}/skopeo.tar.xz | sudo tar -xvJ -C /usr/bin
