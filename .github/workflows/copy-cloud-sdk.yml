@@ -30,7 +30,23 @@ jobs:
           sudo curl -# -fSL https://github.com/dyrnq/skopeo-binary/releases/download/${SKOPEO_VER}/skopeo.tar.xz | sudo tar -xvJ -C /usr/bin
           sudo chmod +x /usr/bin/skopeo
           skopeo -v && skopeo --help
-          all_tags_ver=$(skopeo list-tags docker://gcr.io/google.com/cloudsdktool/cloud-sdk | jq -r '.Tags[]' | grep -P '^\d+\.\d+\.\d+')
+          # The registry hands out a token for every request and sometimes
+          # answers 403, which skopeo does not retry. List the tags again.
+          raw=""
+          attempt=1
+          while : ; do
+            if raw=$(skopeo list-tags docker://gcr.io/google.com/cloudsdktool/cloud-sdk) ; then
+              break
+            fi
+            if [ "${attempt}" -ge 3 ] ; then
+              echo "listing the tags of gcr.io/google.com/cloudsdktool/cloud-sdk failed after ${attempt} attempts"
+              exit 1
+            fi
+            echo "listing the tags of gcr.io/google.com/cloudsdktool/cloud-sdk failed (attempt ${attempt}/3), retrying in 30s"
+            attempt=$((attempt + 1))
+            sleep 30
+          done
+          all_tags_ver=$(echo "${raw}" | jq -r '.Tags[]' | grep -P '^\d+\.\d+\.\d+')
           all_tags_named="alpine slim stable latest debian_component emulators"
           all_tags_final=()
           for tag in $all_tags_ver; do

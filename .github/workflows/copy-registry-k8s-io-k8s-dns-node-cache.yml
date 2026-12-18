@@ -30,7 +30,23 @@ jobs:
           sudo curl -# -fSL https://github.com/dyrnq/skopeo-binary/releases/download/${SKOPEO_VER}/skopeo.tar.xz | sudo tar -xvJ -C /usr/bin
           sudo chmod +x /usr/bin/skopeo
           skopeo -v && skopeo --help
-          tags=$(skopeo list-tags docker://registry.k8s.io/dns/k8s-dns-node-cache | jq -r '.Tags[]' | grep -v ^sha256-)
+          # The registry hands out a token for every request and sometimes
+          # answers 403, which skopeo does not retry. List the tags again.
+          raw=""
+          attempt=1
+          while : ; do
+            if raw=$(skopeo list-tags docker://registry.k8s.io/dns/k8s-dns-node-cache) ; then
+              break
+            fi
+            if [ "${attempt}" -ge 3 ] ; then
+              echo "listing the tags of registry.k8s.io/dns/k8s-dns-node-cache failed after ${attempt} attempts"
+              exit 1
+            fi
+            echo "listing the tags of registry.k8s.io/dns/k8s-dns-node-cache failed (attempt ${attempt}/3), retrying in 30s"
+            attempt=$((attempt + 1))
+            sleep 30
+          done
+          tags=$(echo "${raw}" | jq -r '.Tags[]' | grep -v ^sha256-)
           json="{\"tags\":["
           for tag in $tags ; do
             json="${json}\"${tag}\","

@@ -33,7 +33,23 @@ jobs:
           skopeo -v && skopeo --help
       - name: Images copy
         run: |
-          tags=$(skopeo list-tags docker://ghcr.io/open-webui/open-webui | jq -r '.Tags[]' | grep -v ^git- |sort -r)
+          # The registry hands out a token for every request and sometimes
+          # answers 403, which skopeo does not retry. List the tags again.
+          raw=""
+          attempt=1
+          while : ; do
+            if raw=$(skopeo list-tags docker://ghcr.io/open-webui/open-webui) ; then
+              break
+            fi
+            if [ "${attempt}" -ge 3 ] ; then
+              echo "listing the tags of ghcr.io/open-webui/open-webui failed after ${attempt} attempts"
+              exit 1
+            fi
+            echo "listing the tags of ghcr.io/open-webui/open-webui failed (attempt ${attempt}/3), retrying in 30s"
+            attempt=$((attempt + 1))
+            sleep 30
+          done
+          tags=$(echo "${raw}" | jq -r '.Tags[]' | grep -v ^git- |sort -r)
           if [ -n "${tags}" ];then
             echo "${tags}" > open-webui-tags.md
           fi
