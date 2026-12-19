@@ -82,18 +82,31 @@ jobs:
             attempt=$((attempt + 1))
             sleep 60
           done
-          mapfile -t all_tags < <(echo "${raw}" | jq -r '.Tags[]' | grep -P '^(latest|v.*|\d+\..*)' | sort -V)
+          # 'latest' follows the releases, so it is copied in every run
+          # instead of waiting for its turn.
+          mapfile -t all_tags < <(echo "${raw}" | jq -r '.Tags[]' | grep -P '^(v.*|\d+\..*)' | sort -V)
           n=${#all_tags[@]}
           echo "total etcd tags: $n"
-          weekday=$(date +"%u")
-          page_size=256
-          offset=$(( (weekday - 1) * page_size ))
-          if (( offset >= n )); then
-            echo "offset $offset >= $n, reset to 0"
-            offset=0
+          # GitHub starts a scheduled run hours late, and a run that starts
+          # after midnight belongs to the next weekday.  Picking the page by
+          # the weekday of the start therefore leaves pages out.  The run
+          # number does not drift -- it grows by one per run -- so it hands
+          # the pages out in turn, whatever time the job starts.  A matrix
+          # holds at most 256 jobs, so there are as many pages as it takes
+          # to stay below that.
+          page_cap=250
+          pages=$(( (n + page_cap - 1) / page_cap ))
+          if [ "${pages}" -lt 1 ] ; then
+            pages=1
           fi
-          tags=("${all_tags[@]:$offset:$page_size}")
-          echo "page $(date +%u): offset=$offset, count=${#tags[@]}"
+          page=$(( ${{ github.run_number }} % pages ))
+          first=$(( n * page / pages ))
+          last=$(( n * (page + 1) / pages ))
+          tags=("${all_tags[@]:$first:$((last - first))}")
+          if echo "${raw}" | jq -e '.Tags | index("latest")' > /dev/null 2>&1 ; then
+            tags+=("latest")
+          fi
+          echo "page $page of $pages: first=$first, count=${#tags[@]}"
           json="{\"tags\":["
           for tag in "${tags[@]}"; do
             json="${json}\"${tag}\","

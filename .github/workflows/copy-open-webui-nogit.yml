@@ -21,23 +21,33 @@ jobs:
       - uses: actions/checkout@v4
       - id: set-matrix
         run: |
-          date +"%Y-%m-%d %H:%M:%S.%3N"
-          date +"%w"
           mapfile -t tags_array < open-webui-tags.md
 
-          n=${#tags_array[@]}
+          # 'main', 'latest' and 'dev' follow the code, so they are copied in
+          # every run instead of waiting for their turn.
+          mapfile -t moving_tags < <(printf '%s\n' "${tags_array[@]}" | grep -xE 'main|latest|dev')
+          mapfile -t version_tags < <(printf '%s\n' "${tags_array[@]}" | grep -vxE 'main|latest|dev')
+
+          n=${#version_tags[@]}
           echo "tags count (n): $n"
 
-
-          weekday=$(date +"%u")
-          page_size=256
-          offset=$(( (weekday - 1) * page_size ))
-
-          if (( offset >= n )); then
-              echo "$weekday offset $offset"
-              offset=0
+          # GitHub starts a scheduled run hours late, and a run that starts
+          # after midnight belongs to the next weekday.  Picking the page by
+          # the weekday of the start therefore leaves pages out.  The run
+          # number does not drift -- it grows by one per run -- so it hands
+          # the pages out in turn, whatever time the job starts.  A matrix
+          # holds at most 256 jobs, so there are as many pages as it takes
+          # to stay below that.
+          page_cap=250
+          pages=$(( (n + page_cap - 1) / page_cap ))
+          if [ "${pages}" -lt 1 ] ; then
+            pages=1
           fi
-          tags=("${tags_array[@]:$offset:$page_size}")
+          page=$(( ${{ github.run_number }} % pages ))
+          first=$(( n * page / pages ))
+          last=$(( n * (page + 1) / pages ))
+          tags=("${version_tags[@]:$first:$((last - first))}")
+          tags+=("${moving_tags[@]}")
 
 
           #tags=$(skopeo list-tags docker://ghcr.io/open-webui/open-webui | jq -r '.Tags[]' | grep ^git)

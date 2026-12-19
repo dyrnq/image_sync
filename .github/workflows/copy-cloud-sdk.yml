@@ -83,7 +83,7 @@ jobs:
             sleep 60
           done
           all_tags_ver=$(echo "${raw}" | jq -r '.Tags[]' | grep -P '^\d+\.\d+\.\d+')
-          all_tags_named="alpine slim stable latest emulators"
+          all_tags_named=(alpine slim stable latest emulators)
           all_tags_final=()
           for tag in $all_tags_ver; do
             major=$(echo "$tag" | cut -d. -f1)
@@ -91,18 +91,35 @@ jobs:
               all_tags_final+=("$tag")
             fi
           done
-          all_tags_final+=($all_tags_named)
           n=${#all_tags_final[@]}
           echo "count $n"
-          weekday=$(date +"%u")
-          page_size=256
-          offset=$(( (weekday - 1) * page_size ))
-          if (( offset >= n )); then
-            echo "offset $offset >= $n, reset to 0"
-            offset=0
+          # GitHub starts a scheduled run hours late, and a run that starts
+          # after midnight belongs to the next weekday.  Picking the page by
+          # the weekday of the start therefore leaves pages out: with the
+          # schedule of this workflow the page in the middle was never
+          # copied at all.  The run number does not drift -- it grows by one
+          # per run -- so it hands the pages out in turn, whatever time the
+          # job starts.  A matrix holds at most 256 jobs, so there are as
+          # many pages as it takes to stay below that.
+          page_cap=250
+          pages=$(( (n + page_cap - 1) / page_cap ))
+          if [ "${pages}" -lt 1 ] ; then
+            pages=1
           fi
-          tags=("${all_tags_final[@]:$offset:$page_size}")
-          echo "page $(date +%u): offset=$offset, count=${#tags[@]}"
+          page=$(( ${{ github.run_number }} % pages ))
+          first=$(( n * page / pages ))
+          last=$(( n * (page + 1) / pages ))
+          tags=("${all_tags_final[@]:$first:$((last - first))}")
+          # The moving tags follow the releases, so they go into every run
+          # instead of waiting for their turn.  Only the ones that still
+          # exist upstream: a tag that is gone would fail its job in every
+          # run.
+          for tag in "${all_tags_named[@]}"; do
+            if echo "${raw}" | jq -e ".Tags | index(\"${tag}\")" > /dev/null 2>&1 ; then
+              tags+=("${tag}")
+            fi
+          done
+          echo "page $page of $pages: first=$first, count=${#tags[@]}"
           json="{\"tags\":["
           for tag in "${tags[@]}"; do
             json="${json}\"${tag}\","
