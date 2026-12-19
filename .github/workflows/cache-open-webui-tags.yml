@@ -59,13 +59,13 @@ jobs:
             if raw=$(skopeo list-tags docker://ghcr.io/open-webui/open-webui) ; then
               break
             fi
-            if [ "${attempt}" -ge 3 ] ; then
+            if [ "${attempt}" -ge 6 ] ; then
               echo "listing the tags of ghcr.io/open-webui/open-webui failed after ${attempt} attempts"
               exit 1
             fi
-            echo "listing the tags of ghcr.io/open-webui/open-webui failed (attempt ${attempt}/3), retrying in 30s"
+            echo "listing the tags of ghcr.io/open-webui/open-webui failed (attempt ${attempt}/6), retrying in 60s"
             attempt=$((attempt + 1))
-            sleep 30
+            sleep 60
           done
           tags=$(echo "${raw}" | jq -r '.Tags[]' | grep -v ^git- |sort -r)
           if [ -n "${tags}" ];then

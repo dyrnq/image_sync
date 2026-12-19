@@ -56,13 +56,13 @@ jobs:
             if raw=$(skopeo list-tags docker://registry.k8s.io/metrics-server/metrics-server) ; then
               break
             fi
-            if [ "${attempt}" -ge 3 ] ; then
+            if [ "${attempt}" -ge 6 ] ; then
               echo "listing the tags of registry.k8s.io/metrics-server/metrics-server failed after ${attempt} attempts"
               exit 1
             fi
-            echo "listing the tags of registry.k8s.io/metrics-server/metrics-server failed (attempt ${attempt}/3), retrying in 30s"
+            echo "listing the tags of registry.k8s.io/metrics-server/metrics-server failed (attempt ${attempt}/6), retrying in 60s"
             attempt=$((attempt + 1))
-            sleep 30
+            sleep 60
           done
           tags=$(echo "${raw}" | jq -r '.Tags[]' | grep -v ^sha256-)
           json="{\"tags\":["

@@ -56,13 +56,13 @@ jobs:
             if raw=$(skopeo list-tags docker://gcr.io/google.com/cloudsdktool/cloud-sdk) ; then
               break
             fi
-            if [ "${attempt}" -ge 3 ] ; then
+            if [ "${attempt}" -ge 6 ] ; then
               echo "listing the tags of gcr.io/google.com/cloudsdktool/cloud-sdk failed after ${attempt} attempts"
               exit 1
             fi
-            echo "listing the tags of gcr.io/google.com/cloudsdktool/cloud-sdk failed (attempt ${attempt}/3), retrying in 30s"
+            echo "listing the tags of gcr.io/google.com/cloudsdktool/cloud-sdk failed (attempt ${attempt}/6), retrying in 60s"
             attempt=$((attempt + 1))
-            sleep 30
+            sleep 60
           done
           all_tags_ver=$(echo "${raw}" | jq -r '.Tags[]' | grep -P '^\d+\.\d+\.\d+')
           all_tags_named="alpine slim stable latest emulators"

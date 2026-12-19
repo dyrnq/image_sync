@@ -108,13 +108,13 @@ jobs:
             if raw=$(skopeo list-tags docker://"${scr}") ; then
               break
             fi
-            if [ "${attempt}" -ge 3 ] ; then
+            if [ "${attempt}" -ge 6 ] ; then
               echo "listing the tags of ${scr} failed after ${attempt} attempts"
               exit 1
             fi
-            echo "listing the tags of ${scr} failed (attempt ${attempt}/3), retrying in 30s"
+            echo "listing the tags of ${scr} failed (attempt ${attempt}/6), retrying in 60s"
             attempt=$((attempt + 1))
-            sleep 30
+            sleep 60
           done
           failed_tags=()
           total=0
