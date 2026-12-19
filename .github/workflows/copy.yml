@@ -80,7 +80,25 @@ jobs:
           export PATH="${TOOLS}:${PATH}"
           mkdir -p "${TOOLS}"
           if [ ! -f "${TOOLS}/skopeo" ] ; then
-            sudo curl -# -fSL --retry 5 --retry-delay 5 --retry-all-errors https://github.com/dyrnq/skopeo-binary/releases/download/${SKOPEO_VER}/skopeo.tar.xz | sudo tar -xvJ -C "${TOOLS}"
+            # The runner's curl does not retry a connect timeout, and the
+            # default connect timeout is five minutes: one blocked CDN
+            # would kill the job after five minutes of waiting.  Keep the
+            # wait short and give the download a few tries of its own.
+            attempt=1
+            while : ; do
+              if sudo curl -# -fSL --connect-timeout 30 --retry 5 --retry-delay 5 --retry-all-errors -o "${TOOLS}/skopeo.tar.xz" https://github.com/dyrnq/skopeo-binary/releases/download/${SKOPEO_VER}/skopeo.tar.xz ; then
+                break
+              fi
+              if [ "${attempt}" -ge 3 ] ; then
+                echo "downloading skopeo failed after ${attempt} attempts"
+                exit 1
+              fi
+              echo "downloading skopeo failed (attempt ${attempt}/3), retrying in 30s"
+              attempt=$((attempt + 1))
+              sleep 30
+            done
+            sudo tar -xvJ -C "${TOOLS}" -f "${TOOLS}/skopeo.tar.xz"
+            rm -f "${TOOLS}/skopeo.tar.xz"
           fi
           sudo chmod +x "${TOOLS}/skopeo"
           echo "${TOOLS}" >> "$GITHUB_PATH"
@@ -97,7 +115,24 @@ jobs:
           export PATH="${TOOLS}:${PATH}"
           mkdir -p "${TOOLS}"
           if [ ! -f "${TOOLS}/regctl" ] ; then
-            sudo curl -# -fSL --retry 5 --retry-delay 5 --retry-all-errors -o "${TOOLS}/regctl" https://github.com/regclient/regclient/releases/download/${REGCTL_VER}/regctl-linux-amd64
+            # The runner's curl does not retry a connect timeout, and the
+            # default connect timeout is five minutes: one blocked CDN
+            # would kill the job after five minutes of waiting.  Keep the
+            # wait short and give the download a few tries of its own.
+            attempt=1
+            while : ; do
+              if sudo curl -# -fSL --connect-timeout 30 --retry 5 --retry-delay 5 --retry-all-errors -o "${TOOLS}/regctl.new" https://github.com/regclient/regclient/releases/download/${REGCTL_VER}/regctl-linux-amd64 ; then
+                break
+              fi
+              if [ "${attempt}" -ge 3 ] ; then
+                echo "downloading regctl failed after ${attempt} attempts"
+                exit 1
+              fi
+              echo "downloading regctl failed (attempt ${attempt}/3), retrying in 30s"
+              attempt=$((attempt + 1))
+              sleep 30
+            done
+            sudo mv "${TOOLS}/regctl.new" "${TOOLS}/regctl"
           fi
           sudo chmod +x "${TOOLS}/regctl"
           regctl version
