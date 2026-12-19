@@ -8,6 +8,9 @@ on:
   # schedule:
   #   - cron:  '0 4 * * 2,4,6'
   workflow_dispatch:
+env:
+  SKOPEO_VER: v1.25.1
+  REGCTL_VER: v0.11.3
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -54,6 +57,12 @@ jobs:
       #   with:
       #     username: ${{ secrets.DOCKER_USERNAME }}
       #     password: ${{ secrets.DOCKER_PASSWORD }}
+      - name: Cache skopeo
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/image-sync-tools/skopeo
+          key: tools-${{ runner.os }}-${{ runner.arch }}-skopeo-${{ env.SKOPEO_VER }}
       - name: Install dependencies
         run: |
           # The runner image also carries a third-party apt source
@@ -64,14 +73,34 @@ jobs:
           sudo grep -rl "packages.microsoft.com" /etc/apt/sources.list.d/ 2>/dev/null | xargs -r sudo rm -f || true
           sudo apt-get -y update -o Acquire::Retries=3
           sudo apt-get -y install ca-certificates curl jq
-          SKOPEO_VER=v1.25.1
-          sudo curl -# -fSL --retry 5 --retry-delay 5 --retry-all-errors https://github.com/dyrnq/skopeo-binary/releases/download/${SKOPEO_VER}/skopeo.tar.xz | sudo tar -xvJ -C /usr/bin
-          sudo chmod +x /usr/bin/skopeo
+          # skopeo and regctl are the same two binaries in every run, so they live
+          # in the Actions cache: only download them when the cache did not bring
+          # them along.  The cache is unpacked as the runner user, so they cannot
+          # live in /usr/bin.
+          TOOLS="${{ runner.temp }}/image-sync-tools"
+          export PATH="${TOOLS}:${PATH}"
+          mkdir -p "${TOOLS}"
+          if [ ! -f "${TOOLS}/skopeo" ] ; then
+            sudo curl -# -fSL --retry 5 --retry-delay 5 --retry-all-errors https://github.com/dyrnq/skopeo-binary/releases/download/${SKOPEO_VER}/skopeo.tar.xz | sudo tar -xvJ -C "${TOOLS}"
+          fi
+          sudo chmod +x "${TOOLS}/skopeo"
+          echo "${TOOLS}" >> "$GITHUB_PATH"
           skopeo -v && skopeo --help
+      - name: Cache regctl
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/image-sync-tools/regctl
+          key: tools-${{ runner.os }}-${{ runner.arch }}-regctl-${{ env.REGCTL_VER }}
       - name: Install regctl
         run: |
-          sudo curl -# -fSL --retry 5 --retry-delay 5 --retry-all-errors -o /usr/local/bin/regctl https://github.com/regclient/regclient/releases/download/v0.11.3/regctl-linux-amd64
-          sudo chmod +x /usr/local/bin/regctl
+          TOOLS="${{ runner.temp }}/image-sync-tools"
+          export PATH="${TOOLS}:${PATH}"
+          mkdir -p "${TOOLS}"
+          if [ ! -f "${TOOLS}/regctl" ] ; then
+            sudo curl -# -fSL --retry 5 --retry-delay 5 --retry-all-errors -o "${TOOLS}/regctl" https://github.com/regclient/regclient/releases/download/${REGCTL_VER}/regctl-linux-amd64
+          fi
+          sudo chmod +x "${TOOLS}/regctl"
           regctl version
       - name: Images sync
         env:
