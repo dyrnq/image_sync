@@ -100,24 +100,68 @@ jobs:
             attempt=$((attempt + 1))
             sleep 30
           done
+          failed_tags=()
+          total=0
+          successes=0
           for tag in $(echo "${raw}" | jq -r '.Tags[]' | grep -v "sha" ) ; do
             #   skopeo --insecure-policy copy --all --retry-times 20 --dest-precompute-digests --dest-creds $DOCKER_USERNAME:$DOCKER_PASSWORD docker://"${scr}":"${tag}" docker://"${dest}":"${tag}"
-            schemaVersion=$(regctl manifest get docker://"${scr}":"${tag}" --format raw-body 2>/dev/null | jq -r '.schemaVersion')
+            schemaVersion=$(regctl manifest get "${scr}":"${tag}" --format raw-body 2>/dev/null | jq -r '.schemaVersion')
             if [ "${schemaVersion}" = "1" ]; then
-                echo "schemaVersion=1, skip copy"
+              echo "schemaVersion=1, skip copy"
             else
-                attempt=1
-                while ! skopeo --insecure-policy copy --all --retry-times 20 --dest-precompute-digests --dest-creds $DOCKER_USERNAME:$DOCKER_PASSWORD docker://"${scr}":"${tag}" docker://"${dest}":"${tag}" ; do
-                  if [ "${attempt}" -ge 3 ] ; then
-                    echo "copy of ${scr}:${tag} failed after ${attempt} attempts"
-                    exit 1
-                  fi
-                  echo "copy of ${scr}:${tag} failed (attempt ${attempt}/3), retrying in 30s"
-                  attempt=$((attempt + 1))
-                  sleep 30
-                done
+              total=$((total + 1))
+              copied=0
+              attempt=1
+              while : ; do
+                if skopeo --insecure-policy copy --all --retry-times 20 --dest-precompute-digests --dest-creds $DOCKER_USERNAME:$DOCKER_PASSWORD docker://"${scr}":"${tag}" docker://"${dest}":"${tag}" ; then
+                  copied=1
+                  break
+                fi
+                if [ "${attempt}" -ge 3 ] ; then
+                  echo "::warning::copy of ${scr}:${tag} failed after ${attempt} attempts, skipping this tag"
+                  failed_tags+=("${tag}")
+                  break
+                fi
+                echo "copy of ${scr}:${tag} failed (attempt ${attempt}/3), retrying in 30s"
+                attempt=$((attempt + 1))
+                sleep 30
+              done
+              if [ "${copied}" -eq 1 ] ; then
+                successes=$((successes + 1))
+              fi
+            fi
+            # Not one copy has worked yet and ten tags in a row failed: this
+            # is not a bad tag, the copy itself is broken. Give up instead
+            # of grinding through every tag of the repository.
+            if [ "${successes}" -eq 0 ] && [ "${#failed_tags[@]}" -ge 10 ] ; then
+              echo "::error::the first ${#failed_tags[@]} tags all failed, the copy itself is broken"
+              exit 1
             fi
           done
+
+          if [ ${#failed_tags[@]} -gt 0 ] ; then
+            echo "::warning::${#failed_tags[@]} of ${total} tags were not copied"
+            for t in "${failed_tags[@]}" ; do
+              echo "not copied: ${t}"
+            done
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ] ; then
+              {
+                echo "### Tags that were not copied"
+                echo ""
+                for t in "${failed_tags[@]}" ; do
+                  echo "- ${t}"
+                done
+              } >> "${GITHUB_STEP_SUMMARY}"
+            fi
+          fi
+          # A few bad tags are not worth a red run: an upstream tag that
+          # disappeared must not keep this job red forever. But if more tags
+          # failed than succeeded, the copy itself is broken and the job
+          # has to say so.
+          if [ $(( ${#failed_tags[@]} * 2 )) -gt "${total}" ] ; then
+            echo "::error::${#failed_tags[@]} of ${total} tags failed"
+            exit 1
+          fi
 
 
           # skopeo --insecure-policy copy --all --retry-times 5 --dest-precompute-digests --dest-creds $DOCKER_USERNAME:$DOCKER_PASSWORD docker://gcr.io/google.com/cloudsdktool/cloud-sdk:302.0.0-slim docker://docker.io/dyrnq/cloud-sdk:302.0.0-slim
